@@ -87,6 +87,10 @@ func (pg *PrometheusGauge) ReplaceByKey(key map[string]string, series ...Sample)
 	pg.index.replace(key, series, func(s Sample) { pg.GaugeVec.With(s.Labels).Set(s.Value) }, pg.GaugeVec.Delete)
 }
 
+func (pg *PrometheusGauge) ReplaceAll(series ...Sample) {
+	pg.index.replaceAll(series, func(s Sample) { pg.GaugeVec.With(s.Labels).Set(s.Value) }, pg.GaugeVec.Delete)
+}
+
 func (pg *PrometheusGauge) DeletePartialMatch(labels map[string]string) {
 	pg.index.deletePartialMatch(labels, func() { pg.GaugeVec.DeletePartialMatch(labels) })
 }

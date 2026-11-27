@@ -133,6 +133,43 @@ func (k *keyIndex) replace(key map[string]string, series []Sample, set func(Samp
 	}
 }
 
+// replaceAll calls set for each of series, then del for every other label set the
+// metric has emitted, including those of keys absent from series, and records series as
+// the metric's label sets. Setting before deleting means a scrape never finds a key that
+// is in series without a series.
+func (k *keyIndex) replaceAll(series []Sample, set func(Sample), del func(prometheus.Labels) bool) {
+	if k == nil {
+		panic("ReplaceAll needs a metric with Key labels")
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var kb, lb [256]byte
+	next := map[string]map[string]prometheus.Labels{}
+	for _, s := range series {
+		set(s)
+		key, all := join(kb[:0], k.keys, s.Labels), join(lb[:0], k.names, s.Labels)
+		if _, ok := next[string(key)][string(all)]; ok {
+			continue
+		}
+		l, ok := k.series[string(key)][string(all)]
+		if !ok {
+			l = maps.Clone(s.Labels)
+		}
+		if next[string(key)] == nil {
+			next[string(key)] = map[string]prometheus.Labels{}
+		}
+		next[string(key)][string(all)] = l
+	}
+	for key, old := range k.series {
+		for all, l := range old {
+			if _, ok := next[key][all]; !ok {
+				del(l)
+			}
+		}
+	}
+	k.series = next
+}
+
 func (k *keyIndex) mustBeKey(key map[string]string) {
 	if k == nil || len(key) != len(k.keys) || slices.ContainsFunc(k.keys, func(name string) bool { _, ok := key[name]; return !ok }) {
 		panic(fmt.Sprintf("%v must give exactly the metric's Key labels", key))

@@ -53,6 +53,10 @@ type GaugeMetric interface {
 	// deletes every other series emitted with key. It panics if the metric has no Key
 	// labels.
 	ReplaceByKey(key map[string]string, series ...Sample)
+	// ReplaceAll sets series and then deletes every other series the metric has
+	// emitted, including every series of a key absent from series. It panics if the
+	// metric has no Key labels.
+	ReplaceAll(series ...Sample)
 	// Deprecated: DeletePartialMatch scans every series of the metric. Use Delete
 	// with the full label set, or mark the labels that identify a series' object as
 	// Key and use DeleteByKey.

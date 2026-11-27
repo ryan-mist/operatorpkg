@@ -146,6 +146,84 @@ var _ = Describe("ReplaceByKey", func() {
 	})
 })
 
+var _ = Describe("ReplaceAll", func() {
+	var g metrics.GaugeMetric
+	var vec *prometheus.GaugeVec
+	sample := func(v float64, labels map[string]string) metrics.Sample {
+		return metrics.Sample{Value: v, Labels: labels}
+	}
+	BeforeEach(func() {
+		g = metrics.NewPrometheusGauge(prometheus.NewRegistry(), prometheus.GaugeOpts{Name: "test_gauge", Help: "test"}, []metrics.Label{key, other}, metrics.Alpha)
+		vec = g.(*metrics.PrometheusGauge).GaugeVec
+		g.Set(1, map[string]string{"key": "a", "other": "x"})
+		g.Set(1, map[string]string{"key": "a", "other": "y"})
+		g.Set(1, map[string]string{"key": "b", "other": "x"})
+	})
+	It("should set the series and delete a key's other series", func() {
+		g.ReplaceAll(
+			sample(2, map[string]string{"key": "a", "other": "y"}),
+			sample(3, map[string]string{"key": "a", "other": "z"}),
+			sample(4, map[string]string{"key": "b", "other": "x"}),
+		)
+		Expect(testutil.CollectAndCount(vec)).To(Equal(3))
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "a", "other": "y"}))).To(Equal(2.0))
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "a", "other": "z"}))).To(Equal(3.0))
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "b", "other": "x"}))).To(Equal(4.0))
+		// the index holds the replaced series, so DeleteByKey deletes them
+		g.DeleteByKey(map[string]string{"key": "a"})
+		Expect(testutil.CollectAndCount(vec)).To(Equal(1))
+	})
+	It("should delete every series of a key absent from the series", func() {
+		g.ReplaceAll(sample(2, map[string]string{"key": "b", "other": "x"}), sample(2, map[string]string{"key": "c", "other": "x"}))
+		Expect(testutil.CollectAndCount(vec)).To(Equal(2))
+		Expect(vec.Delete(map[string]string{"key": "a", "other": "x"})).To(BeFalse())
+		Expect(vec.Delete(map[string]string{"key": "a", "other": "y"})).To(BeFalse())
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "c", "other": "x"}))).To(Equal(2.0))
+	})
+	It("should delete every series when given none", func() {
+		g.ReplaceAll()
+		Expect(testutil.CollectAndCount(vec)).To(Equal(0))
+		// and forget them, so a later emit isn't deleted twice or left behind
+		g.Set(1, map[string]string{"key": "a", "other": "x"})
+		g.ReplaceAll()
+		Expect(testutil.CollectAndCount(vec)).To(Equal(0))
+	})
+	It("should keep, not recreate, a series that is in the new set", func() {
+		labels := map[string]string{"key": "a", "other": "x"}
+		child := vec.With(labels)
+		for range 2 {
+			g.ReplaceAll(sample(2, labels))
+		}
+		Expect(vec.With(labels)).To(BeIdenticalTo(child))
+		Expect(testutil.ToFloat64(child)).To(Equal(2.0))
+		Expect(testutil.CollectAndCount(vec)).To(Equal(1))
+	})
+	It("should replace across keys of several dimensions", func() {
+		g = metrics.NewPrometheusGauge(prometheus.NewRegistry(), prometheus.GaugeOpts{Name: "test_gauge", Help: "test"}, []metrics.Label{key, otherKey, other}, metrics.Alpha)
+		vec = g.(*metrics.PrometheusGauge).GaugeVec
+		for _, l := range []map[string]string{
+			{"key": "a", "other_key": "1", "other": "x"}, {"key": "a", "other_key": "2", "other": "x"},
+			{"key": "b", "other_key": "1", "other": "x"}, {"key": "ab", "other_key": "1", "other": "x"},
+		} {
+			g.Set(1, l)
+		}
+		// ("a", "b1") is a new key, not ("ab", "1")
+		g.ReplaceAll(
+			sample(2, map[string]string{"key": "a", "other_key": "1", "other": "y"}),
+			sample(2, map[string]string{"key": "a", "other_key": "b1", "other": "x"}),
+		)
+		Expect(testutil.CollectAndCount(vec)).To(Equal(2))
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "a", "other_key": "1", "other": "y"}))).To(Equal(2.0))
+		Expect(testutil.ToFloat64(vec.With(map[string]string{"key": "a", "other_key": "b1", "other": "x"}))).To(Equal(2.0))
+		g.DeleteByKey(map[string]string{"key": "a", "other_key": "1"})
+		Expect(testutil.CollectAndCount(vec)).To(Equal(1))
+	})
+	It("should panic if the metric has no Key labels", func() {
+		g = metrics.NewPrometheusGauge(prometheus.NewRegistry(), prometheus.GaugeOpts{Name: "test_gauge", Help: "test"}, []metrics.Label{name, other}, metrics.Alpha)
+		Expect(func() { g.ReplaceAll() }).To(Panic())
+	})
+})
+
 func BenchmarkDelete(b *testing.B) {
 	for _, series := range []int{1_000, 10_000} {
 		for _, byKey := range []bool{false, true} {

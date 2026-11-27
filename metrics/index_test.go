@@ -15,6 +15,7 @@ func TestIndexForgetsDeletedSeries(t *testing.T) {
 		"DeleteByKey":        func(m GaugeMetric) { m.DeleteByKey(map[string]string{"key": "a"}) },
 		"DeletePartialMatch": func(m GaugeMetric) { m.DeletePartialMatch(map[string]string{"other": "x"}) },
 		"Reset":              func(m GaugeMetric) { m.Reset() },
+		"ReplaceAll":         func(m GaugeMetric) { m.ReplaceAll() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := NewPrometheusGauge(prometheus.NewRegistry(), prometheus.GaugeOpts{Name: "test", Help: "test"}, []Label{{Name: "key", Key: true}, {Name: "other"}}, Alpha)

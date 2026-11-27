@@ -90,6 +90,12 @@ func (mg *MultiGauge) ReplaceByKey(key map[string]string, series ...Sample) {
 	}
 }
 
+func (mg *MultiGauge) ReplaceAll(series ...Sample) {
+	for _, g := range mg.gauges {
+		g.ReplaceAll(series...)
+	}
+}
+
 func (mg *MultiGauge) DeletePartialMatch(labels map[string]string) {
 	for _, g := range mg.gauges {
 		g.DeletePartialMatch(labels)
