@@ -39,7 +39,7 @@ func (pc *PrometheusCounter) Add(v float64, labels map[string]string) {
 }
 
 func (pc *PrometheusCounter) Delete(labels map[string]string) {
-	pc.index.delete(labels, func() { pc.CounterVec.Delete(labels) })
+	pc.index.delete(labels, func() bool { return pc.CounterVec.Delete(labels) })
 }
 
 func (pc *PrometheusCounter) DeleteByKey(key map[string]string) {
@@ -76,7 +76,7 @@ func (pg *PrometheusGauge) Set(v float64, labels map[string]string) {
 }
 
 func (pg *PrometheusGauge) Delete(labels map[string]string) {
-	pg.index.delete(labels, func() { pg.GaugeVec.Delete(labels) })
+	pg.index.delete(labels, func() bool { return pg.GaugeVec.Delete(labels) })
 }
 
 func (pg *PrometheusGauge) DeleteByKey(key map[string]string) {
@@ -121,7 +121,7 @@ func (ph *PrometheusHistogram) Observe(v float64, labels map[string]string) {
 }
 
 func (ph *PrometheusHistogram) Delete(labels map[string]string) {
-	ph.index.delete(labels, func() { ph.HistogramVec.Delete(labels) })
+	ph.index.delete(labels, func() bool { return ph.HistogramVec.Delete(labels) })
 }
 
 func (ph *PrometheusHistogram) DeleteByKey(key map[string]string) {
@@ -158,7 +158,7 @@ func (ps *PrometheusSummary) Observe(v float64, labels map[string]string) {
 }
 
 func (ps *PrometheusSummary) Delete(labels map[string]string) {
-	ps.index.delete(labels, func() { ps.SummaryVec.Delete(labels) })
+	ps.index.delete(labels, func() bool { return ps.SummaryVec.Delete(labels) })
 }
 
 func (ps *PrometheusSummary) DeleteByKey(key map[string]string) {

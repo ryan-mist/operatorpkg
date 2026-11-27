@@ -27,3 +27,121 @@ func TestIndexForgetsDeletedSeries(t *testing.T) {
 		})
 	}
 }
+
+func newTestGauge(t testing.TB) (GaugeMetric, *prometheus.Registry) {
+	r := prometheus.NewRegistry()
+	g := NewPrometheusGauge(r, prometheus.GaugeOpts{Name: "test", Help: "test"},
+		[]Label{{Name: "ns", Key: true}, {Name: "name", Key: true}, {Name: "phase"}}, Alpha)
+	return g, r
+}
+
+// vecLabels returns the label sets of the gauge's series, as join would encode them.
+func vecLabels(t testing.TB, r *prometheus.Registry) map[string]bool {
+	t.Helper()
+	mfs, err := r.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			l := map[string]string{}
+			for _, lp := range m.GetLabel() {
+				l[lp.GetName()] = lp.GetValue()
+			}
+			out[string(join(nil, []string{"ns", "name", "phase"}, l))] = true
+		}
+	}
+	return out
+}
+
+// mustMatchVec fails unless the index holds exactly the vec's series. A series in the vec
+// but not the index is one no DeleteByKey or ReplaceAll would ever delete.
+func mustMatchVec(t testing.TB, g GaugeMetric, r *prometheus.Registry) {
+	t.Helper()
+	idx := map[string]bool{}
+	for _, series := range g.(*PrometheusGauge).index.series {
+		for all := range series {
+			idx[all] = true
+		}
+	}
+	vec := vecLabels(t, r)
+	for all := range vec {
+		if !idx[all] {
+			t.Errorf("series %q is in the vec but not the index", all)
+		}
+	}
+	for all := range idx {
+		if !vec[all] {
+			t.Errorf("series %q is in the index but not the vec", all)
+		}
+	}
+}
+
+// TestDeleteRejectedKeepsIndex checks that a Delete the client rejects, because the labels
+// don't match the metric's dimensions, leaves the series in the index so DeleteByKey can
+// still delete it.
+func TestDeleteRejectedKeepsIndex(t *testing.T) {
+	for name, bad := range map[string]map[string]string{
+		"missing dimension": {"ns": "a", "name": "x"},
+		"extra dimension":   {"ns": "a", "name": "x", "phase": "p", "extra": "e"},
+		"wrong value":       {"ns": "a", "name": "x", "phase": "other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, r := newTestGauge(t)
+			g.Set(1, map[string]string{"ns": "a", "name": "x", "phase": "p"})
+			g.Delete(bad)
+			mustMatchVec(t, g, r)
+			g.DeleteByKey(map[string]string{"ns": "a", "name": "x"})
+			if n := len(vecLabels(t, r)); n != 0 {
+				t.Fatalf("%d series left after DeleteByKey, want 0", n)
+			}
+			mustMatchVec(t, g, r)
+		})
+	}
+}
+
+// TestReplacePanicKeepsIndex checks that a ReplaceByKey or ReplaceAll that panics on a
+// sample leaves the index holding every series in the vec: those it already had, and any
+// it set before the panic.
+func TestReplacePanicKeepsIndex(t *testing.T) {
+	key := map[string]string{"ns": "a", "name": "x"}
+	good := Sample{Value: 1, Labels: map[string]string{"ns": "a", "name": "x", "phase": "new"}}
+	for name, bad := range map[string]map[string]string{
+		"key mismatch":      {"ns": "a", "name": "other", "phase": "p"},
+		"missing dimension": {"ns": "a", "name": "x"},
+		"extra dimension":   {"ns": "a", "name": "x", "phase": "p", "extra": "e"},
+		"invalid UTF-8":     {"ns": "a", "name": "x", "phase": "\xff"},
+	} {
+		for op, replace := range map[string]func(GaugeMetric, ...Sample){
+			"ReplaceByKey": func(g GaugeMetric, s ...Sample) { g.ReplaceByKey(key, s...) },
+			"ReplaceAll":   func(g GaugeMetric, s ...Sample) { g.ReplaceAll(s...) },
+		} {
+			if op == "ReplaceAll" && name == "key mismatch" {
+				continue // ReplaceAll takes samples of any key
+			}
+			t.Run(op+"/"+name, func(t *testing.T) {
+				g, r := newTestGauge(t)
+				g.Set(1, map[string]string{"ns": "a", "name": "x", "phase": "old"})
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Fatal("want a panic")
+						}
+					}()
+					replace(g, good, Sample{Value: 2, Labels: bad})
+				}()
+				mustMatchVec(t, g, r)
+				// Only invalid UTF-8 gets past the checks made before the first set; any
+				// other bad sample must leave the vec as it was.
+				if want := name == "invalid UTF-8"; vecLabels(t, r)[string(join(nil, []string{"ns", "name", "phase"}, good.Labels))] != want {
+					t.Errorf("good sample set = %v, want %v", !want, want)
+				}
+				g.ReplaceAll()
+				if n := len(vecLabels(t, r)); n != 0 {
+					t.Fatalf("%d series left after ReplaceAll(), want 0", n)
+				}
+			})
+		}
+	}
+}
