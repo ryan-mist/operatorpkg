@@ -17,8 +17,10 @@ type keyIndex struct {
 	keys, names []string
 	// mu orders each change to the vec with the index update for it. Without it, a
 	// DeleteByKey racing an emit could forget the label set before the emit creates its
-	// series, leaving a series no DeleteByKey would find.
-	mu sync.Mutex
+	// series, leaving a series no DeleteByKey would find. An emit for a series the index
+	// already has changes nothing in the index, so it only takes the read lock: that still
+	// keeps out every delete, and lets emits of existing series run in parallel.
+	mu sync.RWMutex
 	// series maps the Key values, then all the values, to the labels emitted with them.
 	series map[string]map[string]prometheus.Labels
 }
@@ -53,10 +55,27 @@ func (k *keyIndex) emit(labels map[string]string, f func()) {
 		f()
 		return
 	}
+	if k.emitExisting(labels, f) {
+		return
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	f()
 	k.record(labels)
+}
+
+// emitExisting runs f under the read lock if the index already has labels, and reports
+// whether it did. The read lock keeps out deletes between the check and f, so the
+// series f updates stays indexed.
+func (k *keyIndex) emitExisting(labels map[string]string, f func()) bool {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	var kb, lb [256]byte
+	if _, ok := k.series[string(join(kb[:0], k.keys, labels))][string(join(lb[:0], k.names, labels))]; !ok {
+		return false
+	}
+	f()
+	return true
 }
 
 // delete runs f, which deletes the series for labels, and forgets labels if f deleted a

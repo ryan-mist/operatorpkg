@@ -1,6 +1,9 @@
 package metrics
 
 import (
+	"fmt"
+	"math/rand/v2"
+	"sync"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -144,4 +147,35 @@ func TestReplacePanicKeepsIndex(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestIndexConcurrent runs Set, ReplaceByKey, DeleteByKey and Delete on one gauge from
+// several goroutines, mixing series the index has with new ones, and then checks that the
+// index holds exactly the vec's series. Run it with -race.
+func TestIndexConcurrent(t *testing.T) {
+	g, r := newTestGauge(t)
+	var wg sync.WaitGroup
+	for w := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rng := rand.New(rand.NewPCG(uint64(w), 0))
+			for range 2000 {
+				ns, name, phase := "ns", fmt.Sprint("obj-", rng.IntN(8)), fmt.Sprint("p", rng.IntN(3))
+				key := map[string]string{"ns": ns, "name": name}
+				switch rng.IntN(5) {
+				case 0, 1:
+					g.Set(1, map[string]string{"ns": ns, "name": name, "phase": phase})
+				case 2:
+					g.ReplaceByKey(key, Sample{Value: 2, Labels: map[string]string{"ns": ns, "name": name, "phase": phase}})
+				case 3:
+					g.DeleteByKey(key)
+				case 4:
+					g.Delete(map[string]string{"ns": ns, "name": name, "phase": phase})
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	mustMatchVec(t, g, r)
 }
