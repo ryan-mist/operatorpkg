@@ -149,6 +149,13 @@ func TestReplacePanicKeepsIndex(t *testing.T) {
 	}
 }
 
+func TestAsKey(t *testing.T) {
+	l := Label{Name: "controller"}
+	if k := l.AsKey(); !k.Key || k.Name != l.Name || l.Key {
+		t.Fatalf("AsKey() = %+v from %+v, want a Key copy that leaves the original unchanged", k, l)
+	}
+}
+
 // TestIndexConcurrent runs Set, ReplaceByKey, DeleteByKey and Delete on one gauge from
 // several goroutines, mixing series the index has with new ones, and then checks that the
 // index holds exactly the vec's series. Run it with -race.

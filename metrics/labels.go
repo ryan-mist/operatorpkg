@@ -34,6 +34,13 @@ type Label struct {
 	Key bool
 }
 
+// AsKey returns a copy of l marked Key, for a metric that keys on a dimension that is
+// declared once and shared with metrics that don't key on it.
+func (l Label) AsKey() Label {
+	l.Key = true
+	return l
+}
+
 // Value documents one of the stable values a metric dimension (Label) can take.
 type Value = docs.Value
 
