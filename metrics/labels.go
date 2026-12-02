@@ -26,12 +26,19 @@ type Label struct {
 	// can take, each with its own documentation. Every value's Name MUST be
 	// sourced from a const, never a magic string.
 	Values []docs.Value
-	// Exhaustive, when true, declares that Values lists every value the dimension
-	// is ever emitted with. DeletePartialMatch then deletes by expanding an
-	// omitted Exhaustive dimension into each of its Values rather than scanning
-	// every series. Emitting an Exhaustive dimension with a value outside Values
-	// panics, so only set it when the value set is closed, e.g. a boolean.
-	Exhaustive bool
+	// Key, when true, marks the dimension as part of the identity of what a series
+	// describes, e.g. an object's namespace and name. A metric with Key dimensions
+	// indexes the label sets it emits by their Key values, so DeleteByKey deletes
+	// one key's series without scanning every series. Series created through the
+	// embedded client vec aren't indexed.
+	Key bool
+}
+
+// AsKey returns a copy of l marked Key, for a metric that keys on a dimension that is
+// declared once and shared with metrics that don't key on it.
+func (l Label) AsKey() Label {
+	l.Key = true
+	return l
 }
 
 // Value documents one of the stable values a metric dimension (Label) can take.
