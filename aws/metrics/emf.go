@@ -60,6 +60,8 @@ func (e *EMFCounter) Add(v float64, labels map[string]string) {
 
 func (e *EMFCounter) Delete(_ map[string]string) {}
 
+func (e *EMFCounter) DeleteByKey(_ map[string]string) {}
+
 func (e *EMFCounter) DeletePartialMatch(_ map[string]string) {}
 
 func (e *EMFCounter) Labels() []metrics.Label { return nil }
@@ -83,6 +85,20 @@ func (e *EMFGauge) Set(v float64, labels map[string]string) {
 }
 
 func (e *EMFGauge) Delete(_ map[string]string) {}
+
+func (e *EMFGauge) DeleteByKey(_ map[string]string) {}
+
+// ReplaceByKey and ReplaceAll emit series. EMF entries are logs, so there is nothing
+// to delete.
+func (e *EMFGauge) ReplaceByKey(_ map[string]string, series ...metrics.Sample) {
+	e.ReplaceAll(series...)
+}
+
+func (e *EMFGauge) ReplaceAll(series ...metrics.Sample) {
+	for _, s := range series {
+		e.Set(s.Value, s.Labels)
+	}
+}
 
 func (e *EMFGauge) DeletePartialMatch(_ map[string]string) {}
 
@@ -109,6 +125,8 @@ func (e *EMFObservation) Observe(v float64, labels map[string]string) {
 func (e *EMFObservation) Delete(_ map[string]string) {
 
 }
+
+func (e *EMFObservation) DeleteByKey(_ map[string]string) {}
 
 func (e *EMFObservation) DeletePartialMatch(_ map[string]string) {
 

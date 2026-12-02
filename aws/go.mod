@@ -26,3 +26,5 @@ require (
 	google.golang.org/protobuf v1.36.8 // indirect
 	k8s.io/client-go v0.35.1 // indirect
 )
+
+replace github.com/awslabs/operatorpkg => github.com/ryan-mist/operatorpkg v0.0.0-20261127184833-291321951198
